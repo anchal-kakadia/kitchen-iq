@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+      - 'release/**'
+  push:
+    branches:
+      - 'feature/**'
+      - 'release/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  branch-policy:
+    name: Branch policy
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Validate pull request route
+        env:
+          BASE_BRANCH: ${{ github.base_ref }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+        run: |
+          case "$BASE_BRANCH:$HEAD_BRANCH" in
+            main:release/*)
+              echo "Release pull request route is valid."
+              ;;
+            release/*:feature/*)
+              echo "Feature pull request route is valid."
+              ;;
+            *)
+              echo "Invalid pull request route: $HEAD_BRANCH -> $BASE_BRANCH"
+              echo "Allowed routes are feature/* -> release/* and release/* -> main."
+              exit 1
+              ;;
+          esac
+
+  quality:
+    name: Quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Run project checks
+        run: |
+          if [ ! -f package.json ] || [ ! -f package-lock.json ]; then
+            echo "Project bootstrap has not been committed yet; configuration validation passed."
+            exit 0
+          fi
+
+          npm ci
+          npm run check
