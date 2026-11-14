@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from kitchen_iq.config import Settings
 from kitchen_iq.gateway import Principal, SupabaseGateway
+from kitchen_iq.guardrails import ModelGuard
 from kitchen_iq.images import prepare_image
 from kitchen_iq.main import app, gateway
 from kitchen_iq.schemas import Candidate, VisionResult, apply_scan_policy
@@ -61,11 +62,12 @@ def api():
     db = AsyncMock()
     db.authenticate.return_value = Principal(USER, "test-session")
     db.download.return_value = photo()
-    db.rpc.side_effect = [{"status": "pending"}, "lease-1", None]
+    db.rpc.side_effect = [{"status": "pending"}, True, "lease-1", None]
     analyzer = AsyncMock()
     analyzer.analyze.return_value = result()
     app.dependency_overrides[gateway] = lambda: db
     app.state.analyzer = analyzer
+    app.state.guard = ModelGuard()
     yield TestClient(app), db, analyzer
     app.dependency_overrides.clear()
 
@@ -84,10 +86,10 @@ def test_valid_scan_returns_editable_candidates_without_confirming(api):
     assert len(response.json()["result"]["items"]) == 2
     assert response.json()["schema_version"] == "1"
     calls = [call.args[0] for call in db.rpc.call_args_list]
-    assert calls == ["start_grocery_scan", "claim_grocery_scan", "complete_grocery_scan"]
+    assert calls == ["start_grocery_scan", "claim_model_call", "claim_grocery_scan", "complete_grocery_scan"]
     assert "confirm_grocery_scan" not in calls
     assert db.rpc.call_args_list[0].args[2] == "test-session"
-    assert db.rpc.call_args_list[2].args[1]["p_lease"] == "lease-1"
+    assert db.rpc.call_args_list[3].args[1]["p_lease"] == "lease-1"
     analyzer.analyze.assert_called_once()
 
 
@@ -100,7 +102,7 @@ def test_cached_response_avoids_second_model_call(api):
 
 def test_busy_scan_is_not_analyzed_again(api):
     client, db, analyzer = api
-    db.rpc.side_effect = [{"status": "processing"}, None]
+    db.rpc.side_effect = [{"status": "processing"}, True, None]
     assert client.post("/v1/scans", headers=HEADERS, json=BODY).status_code == 409
     analyzer.analyze.assert_not_called()
 

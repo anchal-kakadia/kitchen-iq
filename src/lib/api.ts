@@ -17,6 +17,8 @@ export async function apiRequest<T>(path: string, options: { method?: 'GET' | 'P
     if (!response.ok) {
       if (response.status === 401) throw new Error('Your session expired. Please sign in again.');
       if (response.status === 409) throw new Error('This scan is processing or has reached its retry limit. Wait a moment and retry, or enter items manually.');
+      if (response.status === 503) throw new Error('AI features are paused while a failure is reviewed. Nothing was charged or changed; enter items manually or try later.');
+      if (response.status === 429) throw new Error("Today's AI usage limit has been reached. Enter items manually or try again tomorrow.");
       throw new Error('The service could not complete this request. Your edits are retained; please try again.');
     }
     return response.status === 204 ? undefined as T : await response.json() as T;

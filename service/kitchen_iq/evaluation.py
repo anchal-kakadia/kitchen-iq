@@ -7,6 +7,7 @@ from pathlib import Path
 from time import perf_counter
 
 from .config import get_settings
+from .guardrails import ModelGuard
 from .images import prepare_image
 from .vision import VisionAnalyzer
 
@@ -24,15 +25,24 @@ def measure(expected: list[str], extracted: list[str]) -> dict:
     }
 
 
-async def evaluate(manifest: Path, output: Path):
+async def evaluate(manifest: Path, output: Path, resume: bool = False):
     settings = get_settings()
     settings.require_services()
     cases = json.loads(manifest.read_text())
     if not isinstance(cases, list) or not 30 <= len(cases) <= 50:
         raise ValueError("The release evaluation requires 30–50 labeled private photos")
-    analyzer = VisionAnalyzer(settings)
+    # A failure stops the run (and its spending); rerun with --resume to continue where it stopped.
+    analyzer = VisionAnalyzer(settings, ModelGuard.from_settings(settings))
     results = []
+    if resume and output.exists():
+        previous = json.loads(output.read_text())
+        if previous.get("model") != settings.vision_model:
+            raise ValueError("Cannot resume a report made with a different VISION_MODEL")
+        results = previous["cases"]
+    done = {result["case_id"] for result in results}
     for case in cases:
+        if case["id"] in done:
+            continue
         start = perf_counter()
         raw = (manifest.parent / case["file"]).read_bytes()
         result = await analyzer.analyze(prepare_image(raw, settings.max_image_bytes))
@@ -58,8 +68,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("manifest", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--resume", action="store_true", help="skip cases already in the output report")
     args = parser.parse_args()
-    asyncio.run(evaluate(args.manifest, args.output))
+    asyncio.run(evaluate(args.manifest, args.output, args.resume))
 
 
 if __name__ == "__main__":
