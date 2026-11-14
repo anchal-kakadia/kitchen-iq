@@ -1,0 +1,16 @@
+#!/bin/sh
+
+set -eu
+
+branch_name="$(git branch --show-current)"
+
+case "$branch_name" in
+  feature/*)
+    exit 0
+    ;;
+  *)
+    printf '%s\n' "Direct commits are allowed only on feature/* branches. Current branch: ${branch_name:-detached HEAD}."
+    printf '%s\n' "Create or switch to a feature branch before committing. Release and main changes must arrive through reviewed pull requests."
+    exit 1
+    ;;
+esac

@@ -1,0 +1,5 @@
+project_id = "kitchen-iq"
+
+[functions.expiry-reminders]
+# The handler validates a dedicated scheduler secret and fails closed when absent.
+verify_jwt = false

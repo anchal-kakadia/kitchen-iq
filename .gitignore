@@ -141,3 +141,20 @@ dist
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# Private project planning documents
+/planning/
+
+# Expo generated files
+.expo/
+web-build/
+expo-env.d.ts
+/ios/
+/android/
+
+# Python service
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
