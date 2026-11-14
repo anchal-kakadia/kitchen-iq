@@ -52,13 +52,31 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
 
-      - name: Run project checks
-        run: |
-          if [ ! -f package.json ] || [ ! -f package-lock.json ]; then
-            echo "Project bootstrap has not been committed yet; configuration validation passed."
-            exit 0
-          fi
+      - name: Install mobile dependencies
+        run: npm ci
 
-          npm ci
-          npm run check
+      - name: Check mobile code and database policies
+        run: npm run check
+
+      - name: Validate iOS production bundle
+        run: npx expo export --platform ios --output-dir dist/ios
+
+  service:
+    name: AI service
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: service/requirements.lock
+      - name: Install service dependencies
+        run: pip install -c service/requirements.lock -e 'service[test]'
+      - name: Check Python code
+        run: ruff check service && ruff format --check service
+      - name: Test service boundaries
+        run: pytest service/tests -q
