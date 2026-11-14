@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from kitchen_iq.assistant import AssistantRequest, Intent, dispatch
 from kitchen_iq.gateway import Principal
+from kitchen_iq.guardrails import ModelGuard
 from kitchen_iq.main import app, gateway
 
 
@@ -84,13 +85,14 @@ def test_refusal_and_unknown_restriction_never_return_recipe_or_write():
 def api():
     db = AsyncMock()
     db.authenticate.return_value = Principal(str(uuid4()), "session")
-    db.rpc.side_effect = [{"status": "processing"}, None]
+    db.rpc.side_effect = [{"status": "processing"}, True, None]
     ctx = context()
     db.meal_context.return_value = (ctx["recipes"], ctx["pantry"], ctx["profile"], ctx["plans"])
     app.dependency_overrides[gateway] = lambda: db
     router = AsyncMock()
     router.route.return_value = intent("propose_pantry_change")
     app.state.assistant = router
+    app.state.guard = ModelGuard()
     yield TestClient(app), db, router
     app.dependency_overrides.clear()
 
@@ -116,6 +118,7 @@ def test_api_saves_proposal_but_never_confirms_it(api):
     assert response.json()["proposal"]["kind"] == "pantry_status"
     assert [call.args[0] for call in db.rpc.call_args_list] == [
         "start_assistant_request",
+        "claim_model_call",
         "complete_assistant_request",
     ]
     assert db.rpc.call_args_list[0].args[2] == "session"
@@ -146,6 +149,7 @@ def test_provider_failure_is_redacted_and_does_not_commit(api):
     assert response.status_code == 502 and "private provider data" not in response.text
     assert [call.args[0] for call in db.rpc.call_args_list] == [
         "start_assistant_request",
+        "claim_model_call",
         "fail_assistant_request",
     ]
 
@@ -168,7 +172,9 @@ def test_store_provider_requires_explicit_location_configuration_and_quota(
     finder.configured = configured
     finder.find.return_value = {"message": "Provider listings", "stores": []}
     app.state.stores = finder
-    db.rpc.side_effect = [{"status": "processing"}] + ([quota] if location and configured else []) + [None]
+    db.rpc.side_effect = (
+        [{"status": "processing"}, True] + ([quota] if location and configured else []) + [None]
+    )
     response = client.post(
         "/v1/assistant/messages",
         headers={"Authorization": "Bearer session"},

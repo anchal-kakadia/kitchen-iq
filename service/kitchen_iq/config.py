@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     environment: str = "development"
     allowed_origins: list[str] = []
     max_image_bytes: int = 6 * 1024 * 1024
+    # Model spend guardrails. Defaults are strict for development testing.
+    model_pause_after_failures: int = 1
+    model_pause_seconds: int = 0  # 0 = stay paused until a manual reset
+    model_daily_call_limit: int = 200
+    model_call_log_path: str = "logs/model-calls.jsonl"
+    admin_token: str = ""  # enables /internal/model-guard; never put it in the mobile app
 
     def require_services(self):
         if not all(

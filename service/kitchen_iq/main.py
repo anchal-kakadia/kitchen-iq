@@ -16,6 +16,7 @@ from .assistant import AssistantRequest, AssistantRouter, dispatch
 from .config import get_settings
 from .evaluation import measure
 from .gateway import Principal, SupabaseGateway
+from .guardrails import ModelCallsPaused, ModelGuard
 from .images import prepare_image
 from .meals import RecommendationRequest, recommend
 from .schemas import EvaluationRequest, ScanRequest, ScanResponse, VisionResult
@@ -33,8 +34,9 @@ async def lifespan(app: FastAPI):
     initialize_telemetry(settings)
     async with httpx.AsyncClient(timeout=20) as client:
         app.state.gateway = SupabaseGateway(settings, client)
-        app.state.analyzer = VisionAnalyzer(settings)
-        app.state.assistant = AssistantRouter(settings)
+        app.state.guard = ModelGuard.from_settings(settings)
+        app.state.analyzer = VisionAnalyzer(settings, app.state.guard)
+        app.state.assistant = AssistantRouter(settings, app.state.guard)
         app.state.stores = StoreFinder(settings, client)
         yield
 
@@ -60,9 +62,49 @@ async def principal(
     return await db.authenticate(credentials.credentials)
 
 
+PAUSED_MESSAGE = "AI features are paused while a failure is reviewed. Nothing was charged or changed."
+LIMIT_MESSAGE = "Today's AI usage limit has been reached. Try again tomorrow."
+
+
+async def spend_model_call(request: Request, db: SupabaseGateway, operation: str):
+    """Refuse before any paid call if the guard is paused or today's call budget is used up."""
+    try:
+        request.app.state.guard.check()
+    except ModelCallsPaused:
+        raise HTTPException(503, PAUSED_MESSAGE) from None
+    allowed = await db.rpc(
+        "claim_model_call",
+        {"p_operation": operation, "p_daily_limit": get_settings().model_daily_call_limit},
+    )
+    if not allowed:
+        raise HTTPException(429, LIMIT_MESSAGE)
+
+
+def require_admin(token: str | None):
+    configured = get_settings().admin_token
+    if not configured or not secrets.compare_digest(token or "", configured):
+        raise HTTPException(403, "Admin access required")
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "schema_version": "1"}
+
+
+@app.get("/internal/model-guard")
+def model_guard_status(
+    request: Request, admin_token: Annotated[str | None, Header(alias="X-Admin-Token")] = None
+):
+    require_admin(admin_token)
+    return request.app.state.guard.status()
+
+
+@app.post("/internal/model-guard/reset")
+def model_guard_reset(
+    request: Request, admin_token: Annotated[str | None, Header(alias="X-Admin-Token")] = None
+):
+    require_admin(admin_token)
+    return request.app.state.guard.reset()
 
 
 @app.post("/v1/scans", response_model=ScanResponse)
@@ -86,6 +128,8 @@ async def scan(
         return ScanResponse(
             scan_id=body.scan_id, status=row["status"], result=VisionResult.model_validate(row["result"])
         )
+    # Checked before claiming so a paused or over-budget service does not use up a photo attempt.
+    await spend_model_call(request, db, "scan")
     claimed = await db.rpc("claim_grocery_scan", {"p_id": str(body.scan_id)})
     if not claimed:
         raise HTTPException(409, "Analysis is in progress. Retry shortly.")
@@ -104,7 +148,8 @@ async def scan(
         )
         return ScanResponse(scan_id=body.scan_id, status="ready", result=result)
     except Exception as exc:
-        report_failure("scan", exc)
+        if not isinstance(exc, ModelCallsPaused):
+            report_failure("scan", exc)
         # Never log image bytes, model text, access tokens or health preferences.
         logger.error(
             "scan_analysis_failed", extra={"scan_id": str(body.scan_id), "error_type": type(exc).__name__}
@@ -115,6 +160,8 @@ async def scan(
             logger.error("scan_failure_record_failed", extra={"scan_id": str(body.scan_id)})
         if isinstance(exc, HTTPException):
             raise
+        if isinstance(exc, ModelCallsPaused):
+            raise HTTPException(503, PAUSED_MESSAGE) from None
         raise HTTPException(
             502, "Analysis failed. Your photo is saved; retry or enter items manually."
         ) from None
@@ -151,10 +198,14 @@ async def evaluate_scan(
     configured = get_settings().evaluation_token
     if not configured or not secrets.compare_digest(evaluation_token or "", configured):
         raise HTTPException(403, "Internal evaluation access required")
+    await spend_model_call(request, db, "evaluation")
     start = perf_counter()
     raw = await db.download(body.household_id, body.scan_id, user)
     image = await run_in_threadpool(prepare_image, raw, get_settings().max_image_bytes)
-    result = await request.app.state.analyzer.analyze(image)
+    try:
+        result = await request.app.state.analyzer.analyze(image)
+    except ModelCallsPaused:
+        raise HTTPException(503, PAUSED_MESSAGE) from None
     return {
         "schema_version": "1",
         "model": get_settings().vision_model,
@@ -194,6 +245,7 @@ async def assistant_message(
     if row["status"] == "complete":
         return row["response"]
     try:
+        await spend_model_call(request, db, "assistant")
         intent = await request.app.state.assistant.route(body.message)
         recipes, pantry, profile, plans = await db.meal_context(user, body.date)
         result = dispatch(
@@ -221,13 +273,29 @@ async def assistant_message(
             },
         )
         return result
-    except (OpenAIError, httpx.HTTPError, HTTPException, ValueError, KeyError, TypeError) as exc:
-        report_failure("assistant", exc)
+    except (
+        OpenAIError,
+        ModelCallsPaused,
+        httpx.HTTPError,
+        HTTPException,
+        ValueError,
+        KeyError,
+        TypeError,
+    ) as exc:
+        guarded = isinstance(exc, ModelCallsPaused) or (
+            isinstance(exc, HTTPException) and exc.detail in (PAUSED_MESSAGE, LIMIT_MESSAGE)
+        )
+        if not guarded:
+            report_failure("assistant", exc)
         logger.error("assistant_request_failed", extra={"error_type": type(exc).__name__})
         try:
             await db.rpc("fail_assistant_request", {"p_id": str(body.request_id)})
         except (httpx.HTTPError, HTTPException, ValueError):
             logger.error("assistant_failure_record_failed")
+        if isinstance(exc, ModelCallsPaused):
+            raise HTTPException(503, PAUSED_MESSAGE) from None
+        if guarded:
+            raise
         raise HTTPException(
             502, "Assistant unavailable. No pantry, shopping or meal-plan change was made. Try again."
         ) from None

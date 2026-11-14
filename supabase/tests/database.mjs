@@ -320,4 +320,18 @@ test('migrations, household isolation, and scan confirmation', async (t) => {
     assert.equal(await claim(), false);
   });
 
+  await t.test('model call budget is service-only and caps the daily total across operations', async () => {
+    await asUser(alice, () => assert.rejects(db.query("select claim_model_call('scan', 2)"), /permission denied/));
+    const claim = async (operation, limit) =>
+      (await asService(() => db.query('select claim_model_call($1,$2) as allowed', [operation, limit]))).rows[0].allowed;
+    assert.equal(await claim('scan', 2), true);
+    assert.equal(await claim('assistant', 2), true);
+    assert.equal(await claim('scan', 2), false);
+    assert.equal(await claim('assistant', 3), true);
+    await asService(() => assert.rejects(db.query("select claim_model_call('other', 5)"), /check constraint/));
+    await asService(() => assert.rejects(db.query("select claim_model_call('scan', 0)"), /must be positive/));
+    const rows = (await db.query('select operation, calls from model_call_budget order by operation')).rows;
+    assert.deepEqual(rows, [{ operation: 'assistant', calls: 2 }, { operation: 'scan', calls: 1 }]);
+  });
+
 });
