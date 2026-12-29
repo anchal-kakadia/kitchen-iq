@@ -1,6 +1,6 @@
 # KitchenIQ
 
-[![Release CI](https://github.com/anchal-kakadia/kitchen-iq/actions/workflows/ci.yml/badge.svg?branch=release%2Fv0.1.0)](https://github.com/anchal-kakadia/kitchen-iq/actions/workflows/ci.yml?query=branch%3Arelease%2Fv0.1.0) [![150 checks passed](https://img.shields.io/badge/checks-150_passing-18794e)](#tests-and-coverage) [![Python service line coverage 82.0%](https://img.shields.io/badge/service_coverage-82.0%25-18794e)](#tests-and-coverage) [![Mobile line coverage 41.6%](https://img.shields.io/badge/mobile_coverage-41.6%25-a15c07)](#tests-and-coverage) [![MIT license](https://img.shields.io/badge/license-MIT-525866)](https://github.com/anchal-kakadia/kitchen-iq/blob/main/LICENSE)
+[![Release CI](https://github.com/anchal-kakadia/kitchen-iq/actions/workflows/ci.yml/badge.svg?branch=release%2Fv0.1.0)](https://github.com/anchal-kakadia/kitchen-iq/actions/workflows/ci.yml?query=branch%3Arelease%2Fv0.1.0) [![184 checks passed](https://img.shields.io/badge/checks-184_passing-18794e)](#tests-and-coverage) [![Python service line coverage 82.0%](https://img.shields.io/badge/service_coverage-82.0%25-18794e)](#tests-and-coverage) [![Mobile line coverage 81.9%](https://img.shields.io/badge/mobile_coverage-81.9%25-18794e)](#tests-and-coverage) [![MIT license](https://img.shields.io/badge/license-MIT-525866)](https://github.com/anchal-kakadia/kitchen-iq/blob/main/LICENSE)
 
 [![React Native](https://img.shields.io/badge/React_Native-17475e?logo=react&logoColor=white)](#architecture) [![Expo](https://img.shields.io/badge/Expo-222834?logo=expo&logoColor=white)](#architecture) [![TypeScript](https://img.shields.io/badge/TypeScript-2867a6?logo=typescript&logoColor=white)](#architecture) [![Python](https://img.shields.io/badge/Python-315e81?logo=python&logoColor=white)](#architecture) [![FastAPI](https://img.shields.io/badge/FastAPI-00796d?logo=fastapi&logoColor=white)](#architecture) [![Supabase](https://img.shields.io/badge/Supabase-176648?logo=supabase&logoColor=white)](#architecture) [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-336791?logo=postgresql&logoColor=white)](#architecture)
 
@@ -41,13 +41,15 @@ flowchart TD
 
 ## Tests and coverage
 
-[Release CI](https://github.com/anchal-kakadia/kitchen-iq/actions/workflows/ci.yml?query=branch%3Arelease%2Fv0.1.0) updates automatically. The check counts and coverage badges are a local snapshot of [v0.1.0 source at 1311463](https://github.com/anchal-kakadia/kitchen-iq/tree/131146310c1d7df4313b1c6cd5ba34654db68420).
+[Release CI](https://github.com/anchal-kakadia/kitchen-iq/actions/workflows/ci.yml?query=branch%3Arelease%2Fv0.1.0) updates automatically. The check counts and coverage badges are a local snapshot of the v0.1.0 test suite on December 28, 2026.
 
 | Suite | Passed | Line coverage | Scope |
 | --- | ---: | ---: | --- |
 | [FastAPI service](https://github.com/anchal-kakadia/kitchen-iq/tree/release/v0.1.0/service/tests) | 65 | 82.0% | 668 of 815 executable lines in `service/kitchen_iq` |
-| [Mobile app](https://github.com/anchal-kakadia/kitchen-iq/tree/release/v0.1.0/__tests__) | 62 | 41.6% | 366 of 880 lines across all 37 TypeScript files in `src` |
+| [Mobile app](https://github.com/anchal-kakadia/kitchen-iq/tree/release/v0.1.0/__tests__) | 96 | 81.9% | 721 of 880 lines across all 37 TypeScript files in `src` |
 | [PostgreSQL](https://github.com/anchal-kakadia/kitchen-iq/blob/release/v0.1.0/supabase/tests/database.mjs) | 23 | Unmeasured | Migration, access policy and transaction checks in embedded PostgreSQL |
+
+Mobile tests exercise scan retries, household preferences, reminder settings, meal planning and shopping-list edits. They simulate device APIs and network responses.
 
 <details>
 <summary>Reproduce the coverage measurements</summary>
